@@ -1,28 +1,80 @@
 // Disegni a mano generati dal codice: ogni forma è una lista di punti
-// che viene tracciata due volte con un leggero tremolio, come una matita.
+// tracciata con un segno da matita grassa, irregolare e mai uguale a se stesso.
 
 const TAU = Math.PI * 2;
 
-function stroke(ctx, pts, rng, { closed = false, smooth = true, jitter = 0.035, size = 1 } = {}) {
-  for (let pass = 0; pass < 2; pass++) {
-    const j = jitter * size * (pass ? 1.4 : 1);
-    const p = pts.map(([x, y]) => [x * size + rng.range(-j, j), y * size + rng.range(-j, j)]);
-    if (closed) p.push(p[0]);
-    ctx.globalAlpha = pass ? 0.45 : 0.95;
-    ctx.beginPath();
-    ctx.moveTo(p[0][0], p[0][1]);
-    if (smooth && p.length > 2) {
-      for (let i = 1; i < p.length - 1; i++) {
-        const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2;
-        ctx.quadraticCurveTo(p[i][0], p[i][1], mx, my);
-      }
-      ctx.lineTo(p[p.length - 1][0], p[p.length - 1][1]);
-    } else {
-      for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
-    }
-    ctx.stroke();
+// Smussa gli angoli di una spezzata; q piccolo li arrotonda appena.
+function soften(p, q) {
+  const out = [p[0]];
+  for (let i = 0; i < p.length - 1; i++) {
+    const [ax, ay] = p[i], [bx, by] = p[i + 1];
+    out.push([ax + (bx - ax) * q, ay + (by - ay) * q], [ax + (bx - ax) * (1 - q), ay + (by - ay) * (1 - q)]);
   }
-  ctx.globalAlpha = 1;
+  out.push(p[p.length - 1]);
+  return out;
+}
+
+// Traccia una linea come farebbe una mano con una matita grassa:
+// i punti non cadono mai dove dovrebbero, la linea ondeggia, la pressione cambia,
+// la grana lascia piccoli vuoti e le forme chiuse si richiudono scavalcando l'inizio.
+function stroke(ctx, pts, rng, { closed = false, smooth = true, jitter = 0.035, size = 1 } = {}) {
+  const lw = ctx.lineWidth;
+  const j = jitter * size * 1.1;
+  let p = pts.map(([x, y]) => [x * size + rng.range(-j, j), y * size + rng.range(-j, j)]);
+  if (closed) {
+    const k = rng.int(0, p.length - 1);
+    p = p.slice(k).concat(p.slice(0, k));
+    const [ax, ay] = p[0], [bx, by] = p[1], t = rng.range(0.2, 0.55);
+    p.push([ax + rng.range(-1, 1) * lw * 0.9, ay + rng.range(-1, 1) * lw * 0.9]);
+    p.push([ax + (bx - ax) * t + rng.range(-1, 1) * lw, ay + (by - ay) * t + rng.range(-1, 1) * lw]);
+  }
+  p = smooth && p.length > 2 ? soften(soften(p, 0.25), 0.25) : soften(p, 0.1);
+
+  const step = 1.3;
+  const w1 = rng.range(60, 110), w2 = rng.range(16, 30), w3 = rng.range(40, 90);
+  const f1 = rng.range(0, 6.3), f2 = rng.range(0, 6.3), f3 = rng.range(0, 6.3);
+  let total = 0;
+  for (let i = 1; i < p.length; i++) total += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+
+  ctx.save();
+  ctx.fillStyle = ctx.strokeStyle;
+  let s = 0;
+  for (let i = 1; i < p.length; i++) {
+    const [ax, ay] = p[i - 1], [bx, by] = p[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 0.01) continue;
+    const nx = -(by - ay) / len, ny = (bx - ax) / len;
+    for (let d = 0; d < len; d += step) {
+      const at = s + d;
+      if (rng() < 0.05) continue; // grana
+      const off = lw * (0.3 * Math.sin((at / w1) * 6.3 + f1) + 0.1 * Math.sin((at / w2) * 6.3 + f2));
+      const taper = Math.min(1, 0.5 + at / 14, 0.35 + (total - at) / 16);
+      const r = (lw / 2) * (0.78 + 0.26 * Math.sin((at / w3) * 6.3 + f3)) * taper * rng.range(0.82, 1.12);
+      ctx.globalAlpha = rng.range(0.3, 0.8);
+      ctx.beginPath();
+      ctx.arc(ax + (bx - ax) * (d / len) + nx * off + rng.range(-0.4, 0.4), ay + (by - ay) * (d / len) + ny * off + rng.range(-0.4, 0.4), Math.max(0.4, r), 0, TAU);
+      ctx.fill();
+    }
+    s += len;
+  }
+  ctx.restore();
+}
+
+// Campitura a zig-zag, come quando si riempie una forma col pastello.
+function scribble(ctx, rng, cx, cy, rx, ry, rot = -0.5) {
+  const n = Math.max(5, Math.round(rx / (ctx.lineWidth * 0.75)));
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const x = -rx + (2 * rx * i) / n;
+    const y = ry * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2)) * rng.range(0.7, 1.08) * (i % 2 ? 1 : -1);
+    pts.push([x, y]);
+  }
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot + rng.range(-0.2, 0.2));
+  ctx.lineWidth *= 0.8;
+  stroke(ctx, pts, rng, { smooth: false, jitter: 0.02, size: 1 });
+  ctx.restore();
 }
 
 const circle = (cx, cy, r, n = 18, from = 0, to = TAU) =>
@@ -43,11 +95,12 @@ function starPoints(spikes, inner) {
 
 export const doodles = {
   star(ctx, rng, s) {
-    stroke(ctx, starPoints(5, 0.45), rng, { closed: true, smooth: false, size: s });
+    stroke(ctx, starPoints(5, rng.range(0.4, 0.52)), rng, { closed: true, smooth: false, size: s, jitter: 0.06 });
+    if (rng.chance(0.3)) scribble(ctx, rng, 0, 0.04 * s, 0.34 * s, 0.3 * s);
   },
 
   sparkle(ctx, rng, s) {
-    stroke(ctx, starPoints(4, 0.26), rng, { closed: true, smooth: false, size: s * 0.8 });
+    stroke(ctx, starPoints(4, rng.range(0.22, 0.32)), rng, { closed: true, smooth: false, size: s * 0.8, jitter: 0.05 });
   },
 
   burst(ctx, rng, s) {
@@ -74,7 +127,7 @@ export const doodles = {
   flame(ctx, rng, s) {
     const pts = [[0.05, -1], [0.3, -0.5], [0.6, -0.05], [0.58, 0.45], [0.3, 0.88], [0, 1], [-0.35, 0.86], [-0.6, 0.4], [-0.52, -0.05], [-0.34, -0.3], [-0.2, 0.05], [-0.1, -0.45]];
     stroke(ctx, pts, rng, { closed: true, size: s * 1.2 });
-    stroke(ctx, [[0.05, 0.1], [0.24, 0.45], [0.05, 0.75], [-0.18, 0.5], [0.05, 0.1]], rng, { size: s * 1.2 });
+    scribble(ctx, rng, 0.02 * s, 0.5 * s, 0.36 * s, 0.34 * s, -1.1);
   },
 
   squiggle(ctx, rng, s) {
@@ -99,6 +152,7 @@ export const doodles = {
       pts.push([(16 * Math.sin(t) ** 3) / 17, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 17]);
     }
     stroke(ctx, pts, rng, { closed: true, size: s * 0.85, jitter: 0.03 });
+    if (rng.chance(0.45)) scribble(ctx, rng, 0, -0.08 * s, 0.5 * s, 0.42 * s);
   },
 
   flower(ctx, rng, s) {
@@ -125,26 +179,16 @@ export const doodles = {
 
   note(ctx, rng, s) {
     stroke(ctx, [[0.1, 0.62], [0.1, -0.9], [0.4, -0.7], [0.62, -0.35]], rng, { size: s });
-    ctx.save();
-    ctx.translate(-0.17 * s, 0.66 * s);
-    ctx.rotate(-0.35);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 0.3 * s, 0.21 * s, 0, 0, TAU);
-    ctx.fill();
-    ctx.restore();
+    stroke(ctx, circle(-0.17, 0.66, 0.26, 10), rng, { closed: true, size: s, jitter: 0.03 });
+    scribble(ctx, rng, -0.17 * s, 0.66 * s, 0.25 * s, 0.2 * s);
   },
 
   notes(ctx, rng, s) {
     stroke(ctx, [[-0.45, 0.6], [-0.45, -0.7], [0.65, -0.9], [0.65, 0.4]], rng, { smooth: false, size: s });
     stroke(ctx, [[-0.45, -0.45], [0.65, -0.65]], rng, { size: s });
     for (const [x, y] of [[-0.68, 0.64], [0.42, 0.44]]) {
-      ctx.save();
-      ctx.translate(x * s, y * s);
-      ctx.rotate(-0.35);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 0.27 * s, 0.19 * s, 0, 0, TAU);
-      ctx.fill();
-      ctx.restore();
+      stroke(ctx, circle(x, y, 0.23, 10), rng, { closed: true, size: s, jitter: 0.03 });
+      scribble(ctx, rng, x * s, y * s, 0.22 * s, 0.18 * s);
     }
   },
 
@@ -153,9 +197,7 @@ export const doodles = {
     stroke(ctx, circle(0, 0, 0.36, 14), rng, { closed: true, size: s, jitter: 0.02 });
     stroke(ctx, circle(0, 0, 0.72, 8, -2.2, -1.2), rng, { size: s, jitter: 0.01 });
     stroke(ctx, circle(0, 0, 0.56, 8, 0.9, 1.9), rng, { size: s, jitter: 0.01 });
-    ctx.beginPath();
-    ctx.arc(0, 0, 0.07 * s, 0, TAU);
-    ctx.fill();
+    scribble(ctx, rng, 0, 0, 0.3 * s, 0.26 * s);
   },
 
   cassette(ctx, rng, s) {
@@ -169,7 +211,7 @@ export const doodles = {
 
 // Sparge i disegni nel riquadro tenendoli lontani dalle zone occupate
 // (cappellino, scritte) e l'uno dall'altro.
-export function scatterDoodles(ctx, rng, { w, h, items, count, ink, accent, avoid = [], size = [38, 70], margin = 70, lineWidth = 4.5 }) {
+export function scatterDoodles(ctx, rng, { w, h, items, count, ink, accent, avoid = [], size = [46, 82], margin = 80, lineWidth = 4.5 }) {
   const placed = [];
   const blocked = (x, y, r) =>
     avoid.some((a) => ((x - a.cx) / (a.rx + r)) ** 2 + ((y - a.cy) / (a.ry + r)) ** 2 < 1) ||
@@ -187,6 +229,7 @@ export function scatterDoodles(ctx, rng, { w, h, items, count, ink, accent, avoi
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rng.range(-0.45, 0.45));
+    ctx.transform(rng.range(0.88, 1.12), rng.range(-0.1, 0.1), rng.range(-0.14, 0.14), rng.range(0.88, 1.12), 0, 0); // mai simmetrici
     ctx.strokeStyle = ctx.fillStyle = color;
     ctx.lineWidth = lineWidth * rng.range(0.85, 1.15);
     doodles[items[placed.length % items.length]](ctx, rng, r);

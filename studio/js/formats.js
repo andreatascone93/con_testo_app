@@ -252,7 +252,7 @@ export const formats = [
       const avoid = [{ cx: 540, cy: hasPhrase ? 800 : 690, rx: zone.rx + 30, ry: zone.ry + 40 }];
       if (hasPhrase) avoid.push({ cx: right ? 760 : 320, cy: 280, rx: 300, ry: 190 });
       if (S.firma) avoid.push({ cx: 540, cy: 1270, rx: 200, ry: 50 });
-      scatterDoodles(ctx, rng, { w: 1080, h: 1350, items: doodleItems(S, env), count: 15, ink: pal.ink, accent: pal.accent, avoid });
+      scatterDoodles(ctx, rng, { w: 1080, h: 1350, items: doodleItems(S, env), count: 13, ink: pal.ink, accent: pal.accent, avoid });
       if (hasPhrase) {
         handText(ctx, rng, S.frase, { x: right ? 590 : 110, y: 130, maxWidth: 400, color: pal.ink, rotate: right ? -0.06 : 0.04 });
       }
